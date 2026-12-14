@@ -1,12 +1,14 @@
-﻿English | [简体中文](README.zh-CN.md)
+English | [简体中文](README.zh-CN.md)
 
 # Rtut
 
-A local-first AI assistant desktop shell built with **Godot 4.7 (.NET / C#)**.
-It talks to any OpenAI-compatible chat-completions endpoint, drives real work through
-tool calls, keeps long-term memory on disk, and loads its capabilities as drop-in plugins.
+An agent harness desktop framework built on **Godot 4.7 (.NET / C#)** (｡･ω･｡)
 
-> Windows-first. Everything the assistant knows or remembers stays in plain files next to the project.
+It talks to any OpenAI-compatible chat-completions endpoint, drives real tasks through
+tool calls, persists long-term memory and configuration as plain text files, and loads
+its capabilities as swappable plugins.
+
+> Windows 10/11 first; other platforms are still untested ₍₍ (ง ˙ω˙)ว ⁾⁾
 
 ---
 
@@ -14,13 +16,13 @@ tool calls, keeps long-term memory on disk, and loads its capabilities as drop-i
 
 | Area | What it does |
 | --- | --- |
-| **Chat** | Streaming completion with reasoning content support, multi-session history (`sessions/*.json`) |
+| **Chat** | Streaming completion with reasoning content support; multi-session history backed by `sessions/*.json` |
 | **Tools** | OpenAI-style function calling loop, per-turn tool-call budget, hard round cap |
-| **PowerShell tool** | Built-in `run_powershell` — executes commands locally, 60 s timeout, 8 KB output cap |
+| **PowerShell tool** | Built-in `run_powershell` — 60 s timeout, 8 KB output cap |
 | **Permission gate** | `safe` (block dangerous tools) / `ask` (confirm) / `allow` (always) |
-| **Memory** | `memory.json` with `core` (identity, auto-injected every turn) and `long` (recalled on demand) scopes |
+| **Memory** | `memory.json` with two scopes: `core` (identity, injected every turn) and `long` (recalled on demand) |
 | **Persona** | `persona.txt` split into editable sections, hot-reloaded after save |
-| **Plugins** | One collectible `AssemblyLoadContext` per plugin folder — a plugin can be swapped and actually unloaded |
+| **Plugins** | One collectible `AssemblyLoadContext` per plugin folder — plugins can be swapped and actually unloaded |
 | **UI** | Frameless transparent window, custom title bar, per-monitor DPI adaptation, damped resize scaling |
 
 ---
@@ -42,14 +44,14 @@ dotnet restore
 copy config\app.json.example config\app.json
 copy persona.example.txt persona.txt      # optional: your own persona
 
-# 3. fill in config\app.json  ->  "apiKey"
-#    (or leave it empty and set the DEEPSEEK_API_KEY environment variable)
+# 3. fill in "apiKey" in config\app.json
+#    (or leave it empty and use the DEEPSEEK_API_KEY environment variable)
 
 # 4. run
 godot --path . --  # or open project.godot in the Godot editor and press F5
 ```
 
-`config/app.json` and `memory.json` are created on first run if missing.
+`config/app.json` and `memory.json` are generated automatically on first run.
 
 ### Configuration (`config/app.json`)
 
@@ -95,7 +97,7 @@ Rtut/
 │  │  ├─ ToolRegistry.cs    tool registry, PowerShell tool, permission gate
 │  │  └─ PluginLoader.cs    collectible plugin loading
 │  └─ UI/
-│     ├─ Main.cs            app shell, pages, chat loop
+│     ├─ Main.cs            harness shell, pages, chat loop
 │     ├─ Main.tscn          entry scene
 │     ├─ Splash.cs          boot pill
 │     ├─ WindowChrome.cs    frameless window: drag, resize, snap, snap-corner
@@ -127,7 +129,7 @@ See [docs/plugin-guide.md](docs/plugin-guide.md) — contract, project file, bui
 
 | Tool | Description |
 | --- | --- |
-| `run_powershell` | Runs a command in local Windows PowerShell. Dangerous |
+| `run_powershell` | Runs a command in Windows PowerShell. Marked as dangerous |
 | `remember` | Writes a fact to `memory.json` (`core` or `long`) |
 | `recall` | Searches `memory.json` by substring on key or value |
 
@@ -135,7 +137,7 @@ See [docs/plugin-guide.md](docs/plugin-guide.md) — contract, project file, bui
 
 ## Security notes
 
-- The `run_powershell` tool executes **arbitrary local commands**. Keep `permission` at
+- The `run_powershell` tool executes **arbitrary system commands**. Keep `permission` at
   `safe` or `ask` unless you fully trust the endpoint you point at.
 - `memory.json` and `persona.txt` are injected into the prompt every turn; treat them as
   part of your trust boundary.
@@ -143,4 +145,4 @@ See [docs/plugin-guide.md](docs/plugin-guide.md) — contract, project file, bui
 
 ## License
 
-Add a `LICENSE` file of your choice (MIT is a good default) before publishing.
+Released under the [MIT License](LICENSE). Issues and PRs are welcome (๑•̀ㅂ•́)و✧
