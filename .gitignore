@@ -1,0 +1,21 @@
+﻿# ---- engine / build ----
+.godot/
+bin/
+obj/
+*.user
+*.userprefs
+
+# ---- local data (never commit) ----
+config/app.json
+memory.json
+memory.json.bak
+sessions/
+exports/
+persona.txt
+*.log
+.bak/
+
+# ---- built plugins ----
+plugins/*/*.dll
+plugins/**/bin/
+plugins/**/obj/

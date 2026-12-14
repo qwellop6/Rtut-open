@@ -1,0 +1,14 @@
+﻿{
+  "apiKey": "",
+  "baseUrl": "https://api.deepseek.com/chat/completions",
+  "model": "deepseek-chat",
+  "reasonerModel": "deepseek-reasoner",
+  "temperature": 1.1,
+  "maxTokens": 2048,
+  "historyTrim": 40,
+  "permission": "safe",
+  "workspace": "",
+  "toolCallLimitEnabled": true,
+  "maxToolCalls": 8,
+  "hardRoundLimit": 40
+}

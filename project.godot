@@ -1,0 +1,42 @@
+﻿; Engine configuration file.
+
+config_version=5
+
+[application]
+
+config/name="Rtut harness"
+run/main_scene="res://scripts/UI/Main.tscn"
+config/features=PackedStringArray("4.7", "C#", "Forward Plus")
+config/icon="res://icon.png"
+boot_splash/bg_color=Color(0, 0, 0, 0)
+boot_splash/show_image=false
+boot_splash/fullsize=false
+boot_splash/use_filter=true
+
+[display]
+
+window/size/viewport_width=360
+window/size/viewport_height=140
+window/size/window_width_override=360
+window/size/window_height_override=140
+window/size/resizable=true
+window/size/min_width=360
+window/size/min_height=140
+window/stretch/mode="disabled"
+window/size/borderless=true
+window/size/transparent=true
+window/per_pixel_transparency/allowed=true
+window/subwindows/embed_subwindows=true
+
+[dotnet]
+
+project/assembly_name="Rtut"
+
+[gui]
+
+theme/default_font_multichannel_signed_distance_field=true
+
+[rendering]
+
+environment/defaults/default_clear_color=Color(0, 0, 0, 0)
+
