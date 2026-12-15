@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+﻿using System.Collections.Concurrent;
 using System.Text;
 using Godot;
 using Rtut.Core;
@@ -317,7 +317,7 @@ public partial class Main : Control
         composer.AddThemeStyleboxOverride("panel", NeuTheme.Soft(18, 10));
         _chatPage.AddChild(composer);
 
-        var composerCol = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        var composerCol = _composerCol = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         composerCol.AddThemeConstantOverride("separation", 6);
         composer.AddChild(composerCol);
 
@@ -479,10 +479,35 @@ public partial class Main : Control
 
     bool _extracting;
 
+    /// <summary>
+    /// 新会话第一轮聊完，让模型起个短标题塞进侧栏。已有标题就不动。
+    /// 标题请求走的是独立小请求，不碰 _history。
+    /// </summary>
+    async Task MaybeAutoTitle(string file, string reply)
+    {
+        if (string.IsNullOrWhiteSpace(file)) return;
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(_session.GetTitle(file))) return;
+            var first = _history.FirstOrDefault(m => m.Role == "user" && !(m.Content ?? "").StartsWith("["))?.Content ?? "";
+            if (string.IsNullOrWhiteSpace(first)) return;
+            var title = await ChatTitle.GenerateAsync(_cfg, first, reply ?? "");
+            if (string.IsNullOrWhiteSpace(title)) return;
+            _session.SetTitle(file, title);
+            if (file == _session.CurrentFile)
+            {
+                if (_sessTitle != null) _sessTitle.Text = title;
+                CallDeferred(nameof(FillSessionList));
+            }
+        }
+        catch { /* 起标题失败无所谓，侧栏回退到首句截断 */ }
+    }
+
     async Task ExtractMemory(string userText, string replyText)
     {
         if (_extracting) return;
         if (string.IsNullOrWhiteSpace(userText) || string.IsNullOrWhiteSpace(replyText)) return;
+        if (userText.StartsWith("[")) return;   // "[系统提示] 继续任务" 这种不是用户说的，别拿去提炼
         _extracting = true;
         try
         {
@@ -1045,18 +1070,43 @@ public partial class Main : Control
         _status.Text = "权限: " + _gate.Mode;
     }
 
+    /// <summary>
+    /// 一条消息的壳子。
+    /// assistant 的气泡不画底板、不限宽，直接当正文排在页面上（免得一坨气泡套气泡）；
+    /// user 的保留右下角的小软框，颜色压深一点，一眼能分清谁说的。
+    /// </summary>
     PanelContainer Bubble(string role, string text)
     {
         var isUser = role == "user";
-        var holder = new PanelContainer { SizeFlagsHorizontal = isUser ? SizeFlags.ShrinkEnd : SizeFlags.ShrinkBegin };
-        holder.AddThemeStyleboxOverride("panel", NeuTheme.Soft(16, 12));
+        var holder = new PanelContainer
+        {
+            SizeFlagsHorizontal = isUser ? SizeFlags.ShrinkEnd : SizeFlags.ExpandFill,
+            MouseFilter = MouseFilterEnum.Pass
+        };
+
+        if (isUser)
+        {
+            holder.AddThemeStyleboxOverride("panel", NeuTheme.Soft(16, 12));
+        }
+        else
+        {
+            // 透明底 + 零内边距：只占位置，不显形
+            var bare = new StyleBoxFlat { BgColor = new Color(0, 0, 0, 0) };
+            bare.SetCornerRadiusAll(0);
+            bare.ContentMarginLeft = 2; bare.ContentMarginRight = 2;
+            bare.ContentMarginTop = 4; bare.ContentMarginBottom = 4;
+            holder.AddThemeStyleboxOverride("panel", bare);
+        }
+
         var lbl = new Label
         {
             Text = text,
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
             CustomMinimumSize = new Vector2(220, 0)
         };
-        lbl.AddThemeColorOverride("font_color", isUser ? NeuTheme.Accent : NeuTheme.Ink);
+        lbl.AddThemeColorOverride("font_color", isUser ? NeuTheme.Ink : NeuTheme.Ink);
+        lbl.AddThemeFontSizeOverride("font_size", isUser ? 15 : 16);
         holder.AddChild(lbl);
         _log.AddChild(holder);
         ScrollToBottom();
@@ -1114,6 +1164,7 @@ public partial class Main : Control
 
     void StartNewSession(bool reopen)
     {
+        CancelTurn();
         _session.NewSession();
         foreach (var c in _log.GetChildren()) c.QueueFree();
         _history.Clear();
@@ -1198,6 +1249,7 @@ public partial class Main : Control
                 if (ev is InputEventMouseButton mb && mb.Pressed && mb.ButtonIndex == MouseButton.Left)
                 {
                     if (cur) return;
+                    CancelTurn();
                     _session.UseFile(info.File);
                     ReloadCurrentSessionUi();
                     _status.Text = "已切换: " + info.Title;
@@ -1211,17 +1263,23 @@ public partial class Main : Control
     }
     void ReloadCurrentSessionUi()
     {
+        CancelTurn();
         foreach (var c in _log.GetChildren()) c.QueueFree();
         _history.Clear();
         _history.Add(new ChatMessage("system", _persona.Text + "\n\n" + _mem.CoreFragment()));
         _pend.Clear(); _pendReason.Clear();
-        _streamLabel = null; _reasonLabel = null; _reasonHolder = null;
+        _streamLabel = null; _reasonLabel = null; _turnView = null;
         RestoreSession(true);
     }
 
     void ScrollToBottom() => _scroll.ScrollVertical = (int)_scroll.GetVScrollBar().MaxValue;
 
     // ---------------- streaming ----------------
+    public override void _ExitTree()
+    {
+        CancelTurn();
+    }
+
     public override void _Process(double delta)
     {
         if (_pend.Length == 0 && _pendReason.Length == 0 && _deltas.IsEmpty && _reasonDeltas.IsEmpty) return;
@@ -1273,10 +1331,16 @@ public partial class Main : Control
         _input.Text = "";
         AppendBubble("user", text);
         _history.Add(new ChatMessage("user", text));
+        _turnFile = _session.CurrentFile;
+        _session.Save(_history, null, _turnFile);   // 先把用户这半截落盘，后面炸了也不丢
         _ = RunTurn();
     }
 
-    PanelContainer _reasonHolder;
+    VBoxContainer _composerCol;
+    TurnView _turnView;
+    CancellationTokenSource _turnCts;
+    ConfirmCard _card;
+    string _turnFile;
     string _lastReplyContent = "";
 
     async Task RunTurn()
@@ -1286,19 +1350,23 @@ public partial class Main : Control
         _status.Text = "思考中…";
         RefreshSystemPrompt();
         var model = _modelPick.Selected == 1 ? _cfg.ReasonerModel : null;
+        var ct = (_turnCts = new CancellationTokenSource()).Token;   // 切会话/关窗时 Cancel
+        _turnFile = _session.CurrentFile;                            // 写盘写回自己这场，别串档
+        _lastReplyContent = "";
         try
         {
             _toolCallsThisTurn = 0;
             _roundsThisTurn = 0;
             for (int round = 0; ; round++)
             {
-                // reasoning placeholder (hidden until text arrives)
-                _reasonHolder = Bubble("assistant", "");
-                _reasonLabel = (Label)_reasonHolder.GetChild(0);
-                _reasonLabel.AddThemeColorOverride("font_color", NeuTheme.Muted);
-                _reasonLabel.AddThemeFontSizeOverride("font_size", 13);
-                _reasonHolder.AddThemeStyleboxOverride("panel", NeuTheme.Soft(12, 8));
-                _reasonHolder.Visible = false;
+                ct.ThrowIfCancellationRequested();
+                // 整轮只有一个思考/工具折叠块，不随轮次重建
+                if (_turnView == null)
+                {
+                    _turnView = new TurnView();
+                    _log.AddChild(_turnView);
+                    _reasonLabel = _turnView.Body;
+                }
 
                 _streamLabel = (Label)Bubble("assistant", "").GetChild(0);
                 var holder = (PanelContainer)_streamLabel.GetParent();
@@ -1317,11 +1385,8 @@ public partial class Main : Control
                 await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
                 DrainQueues(flush: true);
 
-                if (_reasonLabel.Text.Length > 0) _reasonHolder.Visible = true;
                 if (string.IsNullOrEmpty(acc.Content) && holder != null) holder.QueueFree();
-
                 _streamLabel = null;
-                _reasonLabel = null;
 
                 var assistant = new ChatMessage("assistant", acc.Content)
                 {
@@ -1340,14 +1405,18 @@ public partial class Main : Control
                     else if (_gate.NeedsConfirm(tool))
                     {
                         var ok = await ConfirmTool(tc.Name, tc.Arguments);
-                        output = ok ? tool.Invoke(tc.Arguments) : "user denied: " + tc.Name;
+                        output = ok
+                            ? await ToolRunner.RunAsync(tool, tc.Arguments, ToolRunner.DefaultTimeoutMs, ct)
+                            : "user denied: " + tc.Name;
                     }
-                    else output = tool.Invoke(tc.Arguments);
+                    else output = await ToolRunner.RunAsync(tool, tc.Arguments, ToolRunner.DefaultTimeoutMs, ct);
 
+                    ct.ThrowIfCancellationRequested();   // 工具跑完之前被切走了：别再往 list 里塞东西
                     _toolCallsThisTurn++;
                     _history.Add(new ChatMessage("tool", output) { ToolCallId = tc.Id });
-                    var preview = output.Length > 200 ? output[..200] + "…" : output;
-                    AppendBubble("tool", $"[{tc.Name}] {preview}");
+                    _turnView?.AddStep(tc.Name, output);
+                    ScrollToBottom();
+                    SaveTurn();   // 每步工具都落盘，跑一半断电也有据可查
                 }
 
                 // 达到工具调用上限 -> 打断，并让模型先给个阶段总结
@@ -1398,11 +1467,28 @@ public partial class Main : Control
                     _history.Add(new ChatMessage("user", "[系统提示] 继续任务。"));
                 }
             }
+            ct.ThrowIfCancellationRequested();
             TrimHistory();
-            _session.Save(_history);
+            _turnView?.Finish();
+            SaveTurn();
             var lastUser = _history.LastOrDefault(m => m.Role == "user")?.Content ?? "";
             var lastReply = _lastReplyContent;
             if (lastReply.Length > 0) _ = ExtractMemory(lastUser, lastReply);
+            _ = MaybeAutoTitle(_turnFile, lastReply);
+        }
+        catch (OperationCanceledException)
+        {
+            // 被切会话/关窗打断：算这一轮作废，把没回完的半截从历史里摘掉。
+            // 注意 _history 是同一个 list 实例，切会话时已经清过并装进新会话了；
+            // 只有还停在自己那场（_turnFile == 当前文件）才有资格动它，否则会把新会话的第一句删掉。
+            _turnView?.Finish();
+            var stillMine = !string.IsNullOrWhiteSpace(_turnFile) && _turnFile == _session.CurrentFile;
+            if (stillMine)
+            {
+                while (_history.Count > 0 && _history[^1].Role != "user") _history.RemoveAt(_history.Count - 1);
+                if (_history.Count > 0) _history.RemoveAt(_history.Count - 1);
+                _session.Save(_history, null, _turnFile);
+            }
         }
         catch (TurnEndedException)
         {
@@ -1414,6 +1500,15 @@ public partial class Main : Control
         }
         finally
         {
+            _turnView?.Finish();
+            _reasonLabel = null;
+            _streamLabel = null;
+            _pend.Clear(); _pendReason.Clear();
+            _deltas.Clear(); _reasonDeltas.Clear();
+            _turnCts?.Dispose();
+            _turnCts = null;
+            _turnView = null;
+            _turnFile = null;
             _busy = false;
             _send.Disabled = false;
             _status.Text = ServiceLine();
@@ -1425,7 +1520,8 @@ public partial class Main : Control
     {
         foreach (var ch in _turnBar.GetChildren()) ch.QueueFree();
         _turnBar.Visible = true;
-        _turnChoice = new TaskCompletionSource<int>();
+        var tcs = new TaskCompletionSource<int>();
+        _turnChoice = tcs;
 
         var tipLabel = new Label { Text = "工具调用到上限了" };
         tipLabel.AddThemeColorOverride("font_color", NeuTheme.Muted);
@@ -1433,15 +1529,18 @@ public partial class Main : Control
 
         var go = new Button { Text = "继续", CustomMinimumSize = new Vector2(70, 30) };
         var stop = new Button { Text = "结束", CustomMinimumSize = new Vector2(70, 30) };
-        go.Pressed += () => _turnChoice.TrySetResult(1);
-        stop.Pressed += () => _turnChoice.TrySetResult(0);
+        go.Pressed += () => tcs.TrySetResult(1);      // 认准自己那条 tcs，别去摸可能已经换人的字段
+        stop.Pressed += () => tcs.TrySetResult(0);
         _turnBar.AddChild(go);
         _turnBar.AddChild(stop);
 
-        var choice = await _turnChoice.Task;
-        _turnBar.Visible = false;
-        foreach (var ch in _turnBar.GetChildren()) ch.QueueFree();
-        _turnChoice = null;
+        var choice = await tcs.Task;
+        if (_turnChoice == tcs)   // 已经开了新的一轮的话，那条栏归新的一轮管
+        {
+            _turnBar.Visible = false;
+            foreach (var ch in _turnBar.GetChildren()) ch.QueueFree();
+            _turnChoice = null;
+        }
 
         if (choice == 1)
         {
@@ -1455,24 +1554,32 @@ public partial class Main : Control
     }
 
     class TurnEndedException : Exception { }
-    TaskCompletionSource<bool> _confirmTcs;
 
+    /// <summary>把 _history 写回这一轮自己的会话文件；已经切走就不写，免得串档。</summary>
+    void SaveTurn()
+    {
+        if (string.IsNullOrWhiteSpace(_turnFile) || _turnFile != _session.CurrentFile) return;
+        _session.Save(_history, null, _turnFile);
+    }
+
+    /// <summary>打断当前这一轮（切会话/新建/关窗）：取消流式请求、收起授权卡。</summary>
+    void CancelTurn()
+    {
+        try { _turnCts?.Cancel(); } catch { }
+        try { _card?.Cancel(); } catch { }
+        _card = null;
+        // 授权卡片在等用户点击时取消，ConfirmTool 会返回「拒绝」，轮次随之结束
+        _turnChoice?.TrySetResult(0);
+    }
+
+    /// <summary>问用户要不要跑这个工具。现在是贴输入框上方的卡片，不是系统弹窗。</summary>
     async Task<bool> ConfirmTool(string name, string args)
     {
-        _confirmTcs = new TaskCompletionSource<bool>();
-        var dlg = new ConfirmationDialog
-        {
-            Title = "允许调用 " + name + " ?",
-            DialogText = args.Length > 600 ? args[..600] + "…" : args,
-            OkButtonText = "允许",
-            CancelButtonText = "拒绝"
-        };
-        AddChild(dlg);
-        dlg.Confirmed += () => _confirmTcs.TrySetResult(true);
-        dlg.Canceled += () => _confirmTcs.TrySetResult(false);
-        dlg.PopupCentered(new Vector2I(520, 260));
-        var ok = await _confirmTcs.Task;
-        dlg.QueueFree();
+        if (_composerCol == null) return false;
+        var card = new ConfirmCard();
+        _card = card;
+        var ok = await card.AskAsync(_composerCol, name, args);
+        if (_card == card) _card = null;
         return ok;
     }
     void TrimHistory()
@@ -1487,6 +1594,17 @@ public partial class Main : Control
         _history.AddRange(keep);
     }
 }
+
+
+
+
+
+
+
+
+
+
+
 
 
 

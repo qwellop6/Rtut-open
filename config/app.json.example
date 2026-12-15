@@ -1,4 +1,4 @@
-﻿{
+{
   "apiKey": "",
   "baseUrl": "https://api.deepseek.com/chat/completions",
   "model": "deepseek-chat",
@@ -8,7 +8,7 @@
   "historyTrim": 40,
   "permission": "safe",
   "workspace": "",
-  "toolCallLimitEnabled": true,
+  "toolCallLimitEnabled": false,
   "maxToolCalls": 8,
-  "hardRoundLimit": 40
+  "hardRoundLimit": 100
 }

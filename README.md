@@ -16,14 +16,14 @@ its capabilities as swappable plugins.
 
 | Area | What it does |
 | --- | --- |
-| **Chat** | Streaming completion with reasoning content support; multi-session history backed by `sessions/*.json` |
+| **Chat** | Streaming completion with reasoning content support; reasoning and tool steps fold into one collapsible block that closes itself when the turn ends; multi-session history backed by `sessions/*.json`, auto-titled by the model after the first turn |
 | **Tools** | OpenAI-style function calling loop, per-turn tool-call budget, hard round cap |
 | **PowerShell tool** | Built-in `run_powershell` — 60 s timeout, 8 KB output cap |
-| **Permission gate** | `safe` (block dangerous tools) / `ask` (confirm) / `allow` (always) |
+| **Permission gate** | `safe` (block dangerous tools) / `ask` (an inline card above the composer, per call, expandable args) / `allow` (always) |
 | **Memory** | `memory.json` with two scopes: `core` (identity, injected every turn) and `long` (recalled on demand) |
 | **Persona** | `persona.txt` split into editable sections, hot-reloaded after save |
 | **Plugins** | One collectible `AssemblyLoadContext` per plugin folder — plugins can be swapped and actually unloaded |
-| **UI** | Frameless transparent window, custom title bar, per-monitor DPI adaptation, damped resize scaling |
+| **UI** | Frameless transparent window, custom title bar, per-monitor DPI adaptation, damped resize scaling; assistant text runs full width without a bubble |
 
 ---
 
@@ -66,9 +66,9 @@ godot --path . --  # or open project.godot in the Godot editor and press F5
 | `historyTrim` | `40` | Messages kept in context |
 | `permission` | `safe` | `safe` / `ask` / `allow` |
 | `workspace` | project root | Working directory handed to tools |
-| `toolCallLimitEnabled` | `true` | Enforce `maxToolCalls` per turn |
+| `toolCallLimitEnabled` | `false` | Enforce `maxToolCalls` per turn |
 | `maxToolCalls` | `8` | Budget when the limit is enabled |
-| `hardRoundLimit` | `40` | Absolute ceiling, forces a final answer |
+| `hardRoundLimit` | `100` | Ceiling used when `toolCallLimitEnabled` is off, forces a final answer |
 
 ---
 
@@ -93,7 +93,10 @@ Rtut/
 │  │  ├─ MemoryStore.cs     memory.json store (core / long)
 │  │  ├─ MemoryTools.cs     remember / recall tools
 │  │  ├─ PersonaStore.cs    persona.txt section parser
-│  │  ├─ SessionStore.cs    multi-session chat files
+│  │  ├─ SessionStore.cs    multi-session chat files (with title read/write)
+│  │  ├─ PsRunner.cs        async PowerShell runner (timeout / cancel / kill tree)
+│  │  ├─ ToolRunner.cs      generic tool runner (thread pool + timeout + cancel)
+│  │  ├─ ChatTitle.cs       session title generation
 │  │  ├─ ToolRegistry.cs    tool registry, PowerShell tool, permission gate
 │  │  └─ PluginLoader.cs    collectible plugin loading
 │  └─ UI/
@@ -101,6 +104,8 @@ Rtut/
 │     ├─ Main.tscn          entry scene
 │     ├─ Splash.cs          boot pill
 │     ├─ WindowChrome.cs    frameless window: drag, resize, snap, snap-corner
+│     ├─ TurnView.cs        collapsible reasoning / tool-step block
+│     ├─ ConfirmCard.cs     inline tool-approval card
 │     ├─ NeuTheme.cs        theme
 │     ├─ AdaptiveLayout.cs  DPI / resize math
 │     ├─ BrandMark.cs, NavIcons.cs
@@ -146,3 +151,4 @@ See [docs/plugin-guide.md](docs/plugin-guide.md) — contract, project file, bui
 ## License
 
 Released under the [MIT License](LICENSE). Issues and PRs are welcome (๑•̀ㅂ•́)و✧
+

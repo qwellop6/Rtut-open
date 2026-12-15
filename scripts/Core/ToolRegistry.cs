@@ -1,4 +1,4 @@
-using Godot;
+﻿using Godot;
 using System.Text.Json.Nodes;
 using Rtut.PluginApi;
 
@@ -74,37 +74,12 @@ public class PsTool : ITool
         return Runner != null ? Runner(cmd) : Run(cmd);
     }
 
-    public static string Run(string cmd)
-    {
-        try
-        {
-            var psi = new System.Diagnostics.ProcessStartInfo
-            {
-                FileName = "powershell.exe",
-                Arguments = "-NoProfile -ExecutionPolicy Bypass -Command " + "-",
-                RedirectStandardInput = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                StandardOutputEncoding = System.Text.Encoding.UTF8,
-                StandardErrorEncoding = System.Text.Encoding.UTF8
-            };
-            using var p = System.Diagnostics.Process.Start(psi);
-            var o = p.StandardOutput.ReadToEndAsync();
-            var e = p.StandardError.ReadToEndAsync();
-            p.StandardInput.WriteLine("[Console]::OutputEncoding=[System.Text.Encoding]::UTF8");
-            p.StandardInput.WriteLine(cmd);
-            p.StandardInput.Close();
-            if (!p.WaitForExit(60000)) { try { p.Kill(true); } catch { } return "timeout 60s"; }
-            var output = o.Result + (e.Result.Length > 0 ? "\n" + e.Result : "");
-            if (output.Length > 8000) output = output[..8000] + "\n...(truncated)";
-            return string.IsNullOrWhiteSpace(output) ? "(no output)" : output.Trim();
-        }
-        catch (Exception ex) { return "error: " + ex.Message; }
-    }
+    /// <summary>
+    /// 执行命令。实现在 <see cref="PsRunner"/>（异步进程 + 进程树击杀），
+    /// 这里保留同步签名只为兼容旧的调用点；UI 侧请走 ToolRunner。
+    /// </summary>
+    public static string Run(string cmd) => PsRunner.Run(cmd);
 }
-
 /// <summary>Permission gate: safe = never ask, ask = confirm each dangerous call, allow = always.</summary>
 public class PermissionGate
 {

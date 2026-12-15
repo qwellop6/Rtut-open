@@ -15,14 +15,14 @@
 
 | 模块 | 说明 |
 | --- | --- |
-| **对话** | 流式生成，支持 reasoning 内容；多会话历史基于 `sessions/*.json` 管理 |
+| **对话** | 流式生成，支持 reasoning 内容；思考与工具步骤收进同一个可折叠块，跑完自动收起；多会话历史基于 `sessions/*.json` 管理，首轮聊完由模型自动起标题 |
 | **工具** | OpenAI 风格 function calling 循环，支持单轮调用预算与硬性轮数上限 |
 | **PowerShell 工具** | 内置 `run_powershell`，60 秒超时，输出上限 8 KB |
-| **权限闸** | `safe`（拦截危险工具）/ `ask`（逐次确认）/ `allow`（全部放行） |
+| **权限闸** | `safe`（拦截危险工具）/ `ask`（贴输入框的授权卡片，逐次确认，可展开看参数）/ `allow`（全部放行） |
 | **记忆** | `memory.json` 分 `core`（身份，每轮自动注入）与 `long`（按需召回）两级作用域 |
 | **人设** | `persona.txt` 按段落可编辑，保存后热重载 |
 | **插件** | 每个插件目录使用独立的可回收 `AssemblyLoadContext`，支持替换与卸载 |
-| **界面** | 无边框透明窗口、自绘标题栏、逐显示器 DPI 适配、缩放阻尼 |
+| **界面** | 无边框透明窗口、自绘标题栏、逐显示器 DPI 适配、缩放阻尼；assistant 正文通栏无气泡 |
 
 ---
 
@@ -65,9 +65,9 @@ godot --path . --  # 也可以用 Godot 编辑器打开 project.godot 后按 F5
 | `historyTrim` | `40` | 保留在上下文中的消息数 |
 | `permission` | `safe` | `safe` / `ask` / `allow` |
 | `workspace` | 项目根目录 | 交由工具使用的工作目录 |
-| `toolCallLimitEnabled` | `true` | 是否启用单轮 `maxToolCalls` |
+| `toolCallLimitEnabled` | `false` | 是否启用单轮 `maxToolCalls` |
 | `maxToolCalls` | `8` | 启用限制时的单轮预算 |
-| `hardRoundLimit` | `40` | 绝对上限，到达后强制收尾 |
+| `hardRoundLimit` | `100` | 关闭单轮限制时生效的硬上限，到达后强制收尾 |
 
 ---
 
@@ -92,7 +92,10 @@ Rtut/
 │  │  ├─ MemoryStore.cs     memory.json 存储（core / long）
 │  │  ├─ MemoryTools.cs     remember / recall 工具
 │  │  ├─ PersonaStore.cs    persona.txt 段落解析
-│  │  ├─ SessionStore.cs    多会话记录文件
+│  │  ├─ SessionStore.cs    多会话记录文件（含标题读写）
+│  │  ├─ PsRunner.cs        PowerShell 异步执行（超时 / 取消 / 杀进程树）
+│  │  ├─ ToolRunner.cs      通用工具调用（线程池 + 超时 + 取消）
+│  │  ├─ ChatTitle.cs       会话标题生成
 │  │  ├─ ToolRegistry.cs    工具注册表、PowerShell 工具、权限闸
 │  │  └─ PluginLoader.cs    可回收插件加载
 │  └─ UI/
@@ -100,6 +103,8 @@ Rtut/
 │     ├─ Main.tscn          入口场景
 │     ├─ Splash.cs          启动胶囊
 │     ├─ WindowChrome.cs    无边框窗口：拖拽、缩放、贴边、贴角
+│     ├─ TurnView.cs        思考 / 工具步骤折叠块
+│     ├─ ConfirmCard.cs     工具授权卡片
 │     ├─ NeuTheme.cs        主题
 │     ├─ AdaptiveLayout.cs  DPI / 缩放换算
 │     ├─ BrandMark.cs, NavIcons.cs

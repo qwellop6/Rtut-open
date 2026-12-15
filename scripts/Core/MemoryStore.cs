@@ -1,4 +1,4 @@
-using Godot;
+﻿using Godot;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -15,15 +15,8 @@ public class MemoryStore
 
     public void Load()
     {
-        try
-        {
-            if (File.Exists(Path)) _data = JsonNode.Parse(File.ReadAllText(Path))?.AsObject();
-        }
-        catch
-        {
-            try { if (File.Exists(BakPath)) _data = JsonNode.Parse(File.ReadAllText(BakPath))?.AsObject(); }
-            catch { _data = null; }
-        }
+        // 主文件 → 备份，逐个试；只有能被 IsUsable 认可的才算数
+        _data = TryRead(Path) ?? TryRead(BakPath);
         _data ??= new JsonObject
         {
             ["version"] = 1,
@@ -38,15 +31,37 @@ public class MemoryStore
     {
         try
         {
-            if (File.Exists(Path)) File.Copy(Path, BakPath, true);
-            File.WriteAllText(Path, _data.ToJsonString(new JsonSerializerOptions
+            // 只在旧文件确实还能解析时才备份，免得被写坏的/空的文件把好备份顶掉
+            if (File.Exists(Path) && IsUsable(Path)) File.Copy(Path, BakPath, true);
+            // 先写 .tmp 再替换，崩在中途也不会把 memory.json 截成半截
+            var json = _data.ToJsonString(new JsonSerializerOptions
             {
                 WriteIndented = true,
                 Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-            }));
+            });
+            var tmp = Path + ".tmp";
+            File.WriteAllText(tmp, json);
+            if (File.Exists(Path)) File.Replace(tmp, Path, null);
+            else File.Move(tmp, Path);
         }
         catch (Exception e) { GD.PrintErr("save memory: " + e.Message); }
     }
+
+    static JsonObject TryRead(string path)
+    {
+        try
+        {
+            if (!File.Exists(path)) return null;
+            var txt = File.ReadAllText(path);
+            if (string.IsNullOrWhiteSpace(txt)) return null;
+            var o = JsonNode.Parse(txt)?.AsObject();
+            if (o == null || o["core"] is not JsonObject || o["long"] is not JsonObject) return null;
+            return o;
+        }
+        catch { return null; }
+    }
+
+    static bool IsUsable(string path) => TryRead(path) != null;
 
     public void Remember(string key, string value, bool core)
     {
@@ -134,10 +149,25 @@ public class MemoryStore
 
     public string LongFragment(int limit = 12)
     {
-        var hits = Recall("", limit);
+        // 只要 long 桶：Recall("") 会把 core 也混进来，拼出来就重复了
+        var hits = _data["long"].AsObject()
+            .Select(kv =>
+            {
+                DateTime.TryParse(kv.Value?["updated"]?.GetValue<string>(), out var t);
+                return (t, k: kv.Key, v: kv.Value?["value"]?.GetValue<string>() ?? "");
+            })
+            .OrderByDescending(h => h.t)
+            .Take(limit)
+            .Select(h => new KeyValuePair<string, string>(h.k, h.v))
+            .ToList();
         if (hits.Count == 0) return "";
         var sb = new System.Text.StringBuilder("--- long-term memory (long) ---\n");
         foreach (var kv in hits) sb.AppendLine($"- {kv.Key}: {kv.Value}");
         return sb.ToString();
     }
 }
+
+
+
+
+

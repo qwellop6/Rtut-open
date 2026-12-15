@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Runtime.InteropServices;
 using Godot;
 
@@ -328,7 +328,6 @@ public partial class TitleBar : Control
             }
             if (WindowChrome.IsMaximized) return;
             _grab = DisplayServer.MouseGetPosition() - _win.Position;
-            GD.Print("[drag] start grab=" + _grab + " winPos=" + _win.Position + " mouse=" + DisplayServer.MouseGetPosition());
             _dragging = true;
             AcceptEvent();
             return;
@@ -340,7 +339,7 @@ public partial class TitleBar : Control
     public override void _Process(double delta)
     {
         if (!_dragging) return;
-        if (!Input.IsMouseButtonPressed(MouseButton.Left)) { _dragging = false; GD.Print("[drag] end at " + _win.Position); return; }
+        if (!Input.IsMouseButtonPressed(MouseButton.Left)) { _dragging = false; return; }
         _win.Position = DisplayServer.MouseGetPosition() - _grab;
     }
 }
@@ -366,3 +365,4 @@ public partial class ResizeGrip : Control
         AcceptEvent();
     }
 }
+
