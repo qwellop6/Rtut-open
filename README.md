@@ -124,6 +124,23 @@ Generated at runtime and **never committed**: `config/app.json`, `memory.json`,
 
 ---
 
+## Exporting
+
+The **Windows Desktop** preset in `export_presets.cfg` is ready to use:
+
+```powershell
+godot --headless --path . --export-release "Windows Desktop" exports/Rtut.exe
+```
+
+Notes:
+
+- `binary_format/embed_pck=true` — single exe with the pck embedded
+- `debug/export_console_wrapper=0` — no console wrapper exe, so the taskbar never flashes a default icon
+- `application/icon=res://icon.ico` with `application/modify_resources=true` — Rtut icon injected into the exe resources
+- unmanaged runtime files live in `exports/data_Rtut_windows_x86_64/`; ship them next to the exe
+- `exports/`, `sessions/` and `*.log` are git-ignored
+
+---
 ## Writing a plugin
 
 See [docs/plugin-guide.md](docs/plugin-guide.md) — contract, project file, build step, loading model, dangerous tools.

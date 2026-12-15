@@ -123,6 +123,23 @@ Rtut/
 
 ---
 
+## 导出打包
+
+`export_presets.cfg` 里的 preset **Windows Desktop** 已配好，直接导出即可：
+
+```powershell
+godot --headless --path . --export-release "Windows Desktop" exports/Rtut.exe
+```
+
+要点：
+
+- `binary_format/embed_pck=true` —— 单个 exe，pck 内嵌
+- `debug/export_console_wrapper=0` —— 不生成控制台包装 exe，避免任务栏先闪默认图标
+- `application/icon=res://icon.ico` 且 `application/modify_resources=true` —— exe 资源内注入 Rtut 图标
+- 非托管数据（coreclr 等）落在 `exports/data_Rtut_windows_x86_64/`，分发时和 exe 放一起
+- `exports/`、`sessions/`、`*.log` 已被 `.gitignore` 忽略，不进仓库
+
+---
 ## 编写插件
 
 见 [docs/plugin-guide.zh-CN.md](docs/plugin-guide.zh-CN.md)：契约、工程文件、编译、加载模型、危险工具。
